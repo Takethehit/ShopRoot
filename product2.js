@@ -24,6 +24,13 @@ document.head.insertAdjacentHTML("beforeend",`<style>
 .pbig img{width:100%;height:100%;object-fit:cover}
 </style>`);
 LABELS.splice(LABELS.length-1,0,"Kg","Litre","Cup","Derica");
+const CATS=["Food","Drink","Snacks","Others"];
+let dcat="All",pcat="All";
+const catOfItem=i=>i&&i.cat?i.cat:"Others";
+const catOfProd=p=>{const it=p.item?itemById(p.item):items().find(x=>x.name===p.name);return catOfItem(it)};
+function setDcat(c){dcat=c;render()}
+function setPcat(c){pcat=c;render()}
+const catChips=(sel,fn,counts)=>`<div class="cats">${["All",...CATS].map(c=>`<button class="cat ${sel===c?"on":""}" onclick="${fn}('${c}')">${c}${counts?" ("+(c==="All"?counts.All:(counts[c]||0))+")":""}</button>`).join("")}</div>`;
 
 /* ---------- Pictures: your own photo, or a system picture ---------- */
 function autoPic(n){for(const p of PICS)if(new RegExp("\\b"+p[0],"i").test(String(n)))return p[1];return "🛒"}
@@ -62,9 +69,12 @@ fr.readAsDataURL(f);
 
 /* ---------- Product tab: add a product, then the list of products ---------- */
 screens.product=()=>{
-const own_=isOwner(),list=items().slice().reverse();
-const head=`<h1>Product</h1><button class="btn green" onclick="productSheet()">+ Add product</button><div class="gap"></div>`;
-if(!list.length)return head+`<div class="card"><p class="sub" style="margin:0">No products yet. Tap Add product to add your first one. Every product you add will show here.</p></div>`;
+const own_=isOwner(),all=items().slice().reverse();
+const counts={All:all.length};all.forEach(i=>{const c=catOfItem(i);counts[c]=(counts[c]||0)+1});
+const list=pcat==="All"?all:all.filter(i=>catOfItem(i)===pcat);
+const head=`<h1>Product</h1><button class="btn green" onclick="productSheet()">+ Add product</button><div class="gap"></div>`+(all.length?catChips(pcat,"setPcat",counts):"");
+if(!all.length)return head+`<div class="card"><p class="sub" style="margin:0">No products yet. Tap Add product to add your first one. Every product you add will show here.</p></div>`;
+if(!list.length)return head+`<div class="card"><p class="sub" style="margin:0">No products in ${pcat} yet.</p></div>`;
 return head+list.map(i=>productCard(i,own_)).join("");
 };
 function productCard(i,own_){
@@ -95,6 +105,7 @@ sheet(`<h1>${i?"Edit / Restock":"Add product"}</h1>
 <div class="g2"><label class="btn ghost sm" style="display:flex;align-items:center;justify-content:center;margin:0;min-height:48px;font-size:15px">📷 Upload photo<input type="file" accept="image/*" style="display:none" onchange="pickPhoto(this)"></label><button class="btn ghost sm" onclick="autoPicture()">✨ Automatic picture</button></div>
 <label>Or choose a system picture</label><div class="emg">${EMOJIS.map(e=>`<button onclick="pickEmoji('${e}')">${e}</button>`).join("")}</div>
 <label>Product name</label><input id="pr_name" value="${esc(i?i.name:"")}" placeholder="e.g. Coke" oninput="updPic()">
+<label>Category (tap one)</label>${pills("pr_cat",CATS,i&&i.cat?i.cat:"Others")}
 ${mid}
 <label>Warn me when stock is this low <span class="small">optional</span></label><input id="pr_min" type="number" inputmode="decimal" value="${i&&i.min?i.min:""}" placeholder="e.g. 5">
 ${!i&&own_?`<label>Show on the Dashboard to sell?</label>${pills("pr_show",["Yes, now","Not yet"],"Yes, now")}`:""}
@@ -112,9 +123,10 @@ const ps=$("#pr_price").value.trim();
 if(ps!==""){price=parseFloat(ps);if(!(price>=0))return toast("Please type a valid price")}
 }
 const label=legacy?"":(pillVal("pr_label")||"Piece").toLowerCase();
+const cat=pillVal("pr_cat")||"Others";
 if(i){
 const oldName=i.name;
-Object.assign(i,{name,min,img:pf.img,emoji:pf.emoji});
+Object.assign(i,{name,min,img:pf.img,emoji:pf.emoji,cat});
 if(!legacy){
 i.label=label;
 if(own_)i.price=price;
@@ -128,7 +140,7 @@ else if(dp&&legacy&&oldName!==name)syncDirect(i,dp.price,oldName,dp.lines[0].qty
 toast("Saved");
 }else{
 const stock=parseFloat($("#pr_stock").value)||0;
-const item={id:DB.id(),name,unit:"piece",label,packSize:1,packPrice:null,stock,min,price,img:pf.img,emoji:pf.emoji};
+const item={id:DB.id(),name,unit:"piece",label,packSize:1,packPrice:null,stock,min,price,img:pf.img,emoji:pf.emoji,cat};
 list.push(item);DB.set("items",list);
 if(stock>0)addMove(item.id,"opening",stock,"");
 const show=own_&&pillVal("pr_show")==="Yes, now";
@@ -162,26 +174,34 @@ function gridHTML(){
 const list=prods();
 if(!list.length)return `<div class="card" style="grid-column:1/-1"><p class="sub" style="margin:0 0 12px">Nothing to sell yet. Add your first product, then tap Put on sell.</p><button class="btn" onclick="go('product')">Go to Product</button></div>`;
 const q=sq.toLowerCase();
-const f=list.filter(p=>p.name.toLowerCase().includes(q));
+const f=list.filter(p=>p.name.toLowerCase().includes(q)&&(dcat==="All"||catOfProd(p)===dcat));
 if(!f.length)return `<p class="sub">No product found</p>`;
 return f.map(p=>{
 const n=servingsLeft(p);
-const st=n<=0?`<span style="color:var(--red);font-weight:700">Out of stock</span>`:(n<=5?`<span style="color:var(--red);font-weight:700">${n} left</span>`:`<span style="color:var(--green);font-weight:700">In stock</span>`);
-return `<div class="tile"><div class="emoji">${pic(p.name)}</div><b>${esc(p.name)}</b><span>${naira(p.price)}</span><br>${st}<button class="btn green" ${n<=0?"disabled":""} onclick="addToCart('${p.id}')">+ Add</button></div>`;
+const st=n<=0?`<small class="tst bad">Out of stock</small>`:(n<=5?`<small class="tst bad">${n} left</small>`:`<small class="tst ok">In stock</small>`);
+return `<div class="tile"><div class="timg">${pic(p.name)}</div><div class="trow"><div class="tinfo"><b>${esc(p.name)}</b><span class="price">${naira(p.price)}</span>${st}</div><button class="plus" ${n<=0?"disabled":""} onclick="addToCart('${p.id}')">+</button></div></div>`;
 }).join("");
 }
 function refreshSell(){
 if(current==="dash"){const g=$("#grid"),o=$("#order");if(g)g.innerHTML=gridHTML();if(o)o.innerHTML=orderHTML()}
 }
 function openProducts(){go("product")}
+function sparkline(vals){
+const W=150,H=46,max=Math.max(...vals,1),n=vals.length;
+const pts=vals.map((v,i)=>[i*(W/(n-1)),H-4-(v/max)*(H-10)]);
+const d=pts.map((q,i)=>(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)).join(" ");
+return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" fill="none"><path d="${d} L${W} ${H} L0 ${H} Z" fill="rgba(27,20,7,.13)"/><path d="${d}" stroke="#1B1407" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
 screens.dash=()=>{
 const S=DB.get("sales",[]),tS=S.filter(s=>inR(s.date,rangeOf("today"))),yS=S.filter(s=>inR(s.date,rangeOf("yesterday")));
-const low=items().filter(isLow).length,rem=isOwner()?remindItems().length:0;
-const n=a=>a.length+" sale"+(a.length===1?"":"s");
-return `<div class="kpi"><div class="kc"><span>📅 Today</span><b>${naira(sumOf(tS,s=>s.total))}</b><span>${n(tS)}</span></div><div class="kc"><span>🕘 Yesterday</span><b>${naira(sumOf(yS,s=>s.total))}</b><span>${n(yS)}</span></div></div>`+
-(rem?`<div class="card" style="border:2px solid #f59e0b;background:#fffbeb" onclick="go('fin')"><b>⏰ ${rem} payment reminder${rem>1?"s":""}</b><p class="sub" style="margin:0">Tap to open Finance.</p></div>`:"")+
-(low?`<div class="card" onclick="go('product')"><b>⚠️ ${low} product${low>1?"s":""} running low</b><p class="sub" style="margin:0">Tap to see them in Product.</p></div>`:"")+
-`<h1 style="font-size:22px">Tap a product to sell</h1><input id="q" placeholder="Search products..." value="${esc(sq)}" oninput="setSq(this.value)"><div class="grid" id="grid">${gridHTML()}</div><div style="height:100px"></div><div id="order">${orderHTML()}</div>`;
+const tot=sumOf(tS,s=>s.total),ytot=sumOf(yS,s=>s.total);
+const t0=startOfDay(new Date()),week=[];
+for(let k=6;k>=0;k--){const r=[new Date(+t0-k*DAY),new Date(+t0-k*DAY+DAY)];week.push(sumOf(S.filter(s=>inR(s.date,r)),s=>s.total))}
+const pct=ytot>0?Math.round((tot-ytot)/ytot*100):null;
+const badge=pct===null?"":`<i class="${pct>=0?"up":"dn"}">${pct>=0?"↑":"↓"} ${Math.abs(pct)}%</i>`;
+const hero=`<div class="hero"><div class="hl"><span>Today's Sales</span><b>${naira(tot)}</b><small>Yesterday: ${naira(ytot)}</small><small>${tS.length} sale${tS.length===1?"":"s"} today</small></div><div class="hr">${badge||"<i></i>"}${sparkline(week)}</div></div>`;
+return hero+
+`<input id="q" placeholder="Search products..." value="${esc(sq)}" oninput="setSq(this.value)">`+catChips(dcat,"setDcat")+`<div class="grid" id="grid">${gridHTML()}</div><div style="height:100px"></div><div id="order">${orderHTML()}</div>`;
 };
 
 /* ---------- The five buttons ---------- */
