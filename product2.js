@@ -24,13 +24,19 @@ document.head.insertAdjacentHTML("beforeend",`<style>
 .pbig img{width:100%;height:100%;object-fit:cover}
 </style>`);
 LABELS.splice(LABELS.length-1,0,"Kg","Litre","Cup","Derica");
-const CATS=["Food","Drink","Snacks","Others"];
 let dcat="All",pcat="All";
-const catOfItem=i=>i&&i.cat?i.cat:"Others";
+const catOfItem=i=>{const c=i&&i.cat?String(i.cat).trim():"";return c==="Others"?"":c};
 const catOfProd=p=>{const it=p.item?itemById(p.item):items().find(x=>x.name===p.name);return catOfItem(it)};
+const catCounts=()=>{const m={};items().forEach(i=>{const c=catOfItem(i);if(c)m[c]=(m[c]||0)+1});return m};
+const allCats=()=>{const m=catCounts();return Object.keys(m).sort((a,b)=>m[b]-m[a]||a.localeCompare(b))};
 function setDcat(c){dcat=c;render()}
 function setPcat(c){pcat=c;render()}
-const catChips=(sel,fn,counts)=>`<div class="cats">${["All",...CATS].map(c=>`<button class="cat ${sel===c?"on":""}" onclick="${fn}('${c}')">${c}${counts?" ("+(c==="All"?counts.All:(counts[c]||0))+")":""}</button>`).join("")}</div>`;
+function setCat(t){$("#pr_cat").value=t}
+const catChips=(sel,fn,withCounts)=>{
+const m=catCounts(),cs=allCats();
+if(!cs.length)return "";
+return `<div class="cats">${["All",...cs].map(c=>`<button class="cat ${sel===c?"on":""}" onclick="${fn}(this.dataset.c)" data-c="${esc(c)}">${esc(c)}${withCounts?" ("+(c==="All"?items().length:m[c])+")":""}</button>`).join("")}</div>`;
+};
 
 /* ---------- Pictures: your own photo, or a system picture ---------- */
 function autoPic(n){for(const p of PICS)if(new RegExp("\\b"+p[0],"i").test(String(n)))return p[1];return "🛒"}
@@ -67,12 +73,12 @@ fr.onerror=()=>toast("Could not read this photo");
 fr.readAsDataURL(f);
 }
 
-/* ---------- Product tab: add a product, then the list of products ---------- */
+/* ---------- Inventory tab: add a product, then the list of products ---------- */
 screens.product=()=>{
 const own_=isOwner(),all=items().slice().reverse();
-const counts={All:all.length};all.forEach(i=>{const c=catOfItem(i);counts[c]=(counts[c]||0)+1});
+if(pcat!=="All"&&!allCats().includes(pcat))pcat="All";
 const list=pcat==="All"?all:all.filter(i=>catOfItem(i)===pcat);
-const head=`<h1>Product</h1><button class="btn green" onclick="productSheet()">+ Add product</button><div class="gap"></div>`+(all.length?catChips(pcat,"setPcat",counts):"");
+const head=`<h1>Inventory</h1><button class="btn green" onclick="productSheet()">+ Add product</button><div class="gap"></div>`+(all.length?catChips(pcat,"setPcat",true):"");
 if(!all.length)return head+`<div class="card"><p class="sub" style="margin:0">No products yet. Tap Add product to add your first one. Every product you add will show here.</p></div>`;
 if(!list.length)return head+`<div class="card"><p class="sub" style="margin:0">No products in ${pcat} yet.</p></div>`;
 return head+list.map(i=>productCard(i,own_)).join("");
@@ -105,7 +111,7 @@ sheet(`<h1>${i?"Edit / Restock":"Add product"}</h1>
 <div class="g2"><label class="btn ghost sm" style="display:flex;align-items:center;justify-content:center;margin:0;min-height:48px;font-size:15px">📷 Upload photo<input type="file" accept="image/*" style="display:none" onchange="pickPhoto(this)"></label><button class="btn ghost sm" onclick="autoPicture()">✨ Automatic picture</button></div>
 <label>Or choose a system picture</label><div class="emg">${EMOJIS.map(e=>`<button onclick="pickEmoji('${e}')">${e}</button>`).join("")}</div>
 <label>Product name</label><input id="pr_name" value="${esc(i?i.name:"")}" placeholder="e.g. Coke" oninput="updPic()">
-<label>Category (tap one)</label>${pills("pr_cat",CATS,i&&i.cat?i.cat:"Others")}
+<label>Category <span class="small">optional</span></label><input id="pr_cat" value="${esc(catOfItem(i))}" placeholder="e.g. Cosmetics, Motor parts, Drinks">${allCats().length?`<div class="pills">${allCats().map(c=>`<button class="pill" onclick="setCat(this.dataset.c)" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>`:""}
 ${mid}
 <label>Warn me when stock is this low <span class="small">optional</span></label><input id="pr_min" type="number" inputmode="decimal" value="${i&&i.min?i.min:""}" placeholder="e.g. 5">
 ${!i&&own_?`<label>Show on the Dashboard to sell?</label>${pills("pr_show",["Yes, now","Not yet"],"Yes, now")}`:""}
@@ -123,7 +129,7 @@ const ps=$("#pr_price").value.trim();
 if(ps!==""){price=parseFloat(ps);if(!(price>=0))return toast("Please type a valid price")}
 }
 const label=legacy?"":(pillVal("pr_label")||"Piece").toLowerCase();
-const cat=pillVal("pr_cat")||"Others";
+const cat=($("#pr_cat").value||"").trim();
 if(i){
 const oldName=i.name;
 Object.assign(i,{name,min,img:pf.img,emoji:pf.emoji,cat});
@@ -172,7 +178,7 @@ syncDirect(i,p,i.name,qty);toast("Now on the Dashboard");render();
 /* ---------- Dashboard: today and yesterday, then everything on sale ---------- */
 function gridHTML(){
 const list=prods();
-if(!list.length)return `<div class="card" style="grid-column:1/-1"><p class="sub" style="margin:0 0 12px">Nothing to sell yet. Add your first product, then tap Put on sell.</p><button class="btn" onclick="go('product')">Go to Product</button></div>`;
+if(!list.length)return `<div class="card" style="grid-column:1/-1"><p class="sub" style="margin:0 0 12px">Nothing to sell yet. Add your first product in Inventory, then tap Put on sell.</p><button class="btn" onclick="go('product')">Go to Inventory</button></div>`;
 const q=sq.toLowerCase();
 const f=list.filter(p=>p.name.toLowerCase().includes(q)&&(dcat==="All"||catOfProd(p)===dcat));
 if(!f.length)return `<p class="sub">No product found</p>`;
@@ -200,13 +206,14 @@ for(let k=6;k>=0;k--){const r=[new Date(+t0-k*DAY),new Date(+t0-k*DAY+DAY)];week
 const pct=ytot>0?Math.round((tot-ytot)/ytot*100):null;
 const badge=pct===null?"":`<i class="${pct>=0?"up":"dn"}">${pct>=0?"↑":"↓"} ${Math.abs(pct)}%</i>`;
 const hero=`<div class="hero"><div class="hl"><span>Today's Sales</span><b>${naira(tot)}</b><small>Yesterday: ${naira(ytot)}</small><small>${tS.length} sale${tS.length===1?"":"s"} today</small></div><div class="hr">${badge||"<i></i>"}${sparkline(week)}</div></div>`;
+if(dcat!=="All"&&!allCats().includes(dcat))dcat="All";
 return hero+
-`<input id="q" placeholder="Search products..." value="${esc(sq)}" oninput="setSq(this.value)">`+catChips(dcat,"setDcat")+`<div class="grid" id="grid">${gridHTML()}</div><div style="height:100px"></div><div id="order">${orderHTML()}</div>`;
+`<input id="q" placeholder="Search products..." value="${esc(sq)}" oninput="setSq(this.value)">`+catChips(dcat,"setDcat",false)+`<div class="grid" id="grid">${gridHTML()}</div><div style="height:100px"></div><div id="order">${orderHTML()}</div>`;
 };
 
 /* ---------- The five buttons ---------- */
 tabs.length=0;
-tabs.push(["dash","🏠","Dashboard"],["product","📦","Product"],["vault","🔐","Vault"],["fin","💼","Finance"],["hist","🧾","History"]);
+tabs.push(["dash","🏠","Dashboard"],["product","📦","Inventory"],["vault","🔐","Vault"],["fin","💼","Finance"],["hist","🧾","History"]);
 current="dash";
 const _go3=go;
 go=function(t){if(t==="sell")t="dash";if(t==="stock")t="product";_go3(t)};
